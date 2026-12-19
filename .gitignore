@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Downloaded elevation tiles and intermediate files (npm run relief)
+.cache

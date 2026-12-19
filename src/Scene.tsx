@@ -1,17 +1,22 @@
 import { useMemo, useRef, type RefObject } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Html, Line } from '@react-three/drei'
+import { Html, Line, useTexture } from '@react-three/drei'
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing'
 import * as THREE from 'three'
 import basemap from './data/basemap.json'
+import relief from './data/relief.json' // extent of relief.jpg in scene units (npm run relief)
+import reliefUrl from './data/relief.jpg'
+import terrainUrl from './data/terrain.png' // red = height, green = land mask
 import { toXZ, toWorld } from './geo'
+import { heightSampler, TERRAIN_HEIGHT, type HeightAt } from './terrain'
 import { home, stops } from './stops'
 import { scroll } from './scroll'
 
 const clamp = THREE.MathUtils.clamp
 const damp = THREE.MathUtils.damp
 const LAND_TOP = 0.08
-const ROUTE_Y = LAND_TOP + 0.04
+const ROUTE_Y = LAND_TOP + 0.04 // flat route height; draped onto the terrain when drawn
+const TERRAIN_SEGMENTS = 512 // land grid resolution across the map (each way)
 
 // Route points: home (optional) then every stop.
 const places = [...(home ? [home] : []), ...stops]
@@ -22,14 +27,36 @@ const routePts = places.map((p) => toWorld(p.lon, p.lat, ROUTE_Y))
 const curve = new THREE.CatmullRomCurve3(routePts, false, 'catmullrom', 0.2)
 const routeProgress = () => clamp(scroll.t - OFFSET, 0, LAST) // in stops along the route
 
+// The car moves by curve parameter (one unit per stop) but the tube is built by arc length,
+// so convert to keep the gold line ending at the car even when legs differ a lot in length.
+const ARC_DIVISIONS = LAST * 200
+const arcLengths = curve.getLengths(ARC_DIVISIONS)
+function arcFraction(u: number) {
+  const x = clamp(u, 0, 1) * ARC_DIVISIONS
+  const i = Math.floor(x)
+  const len = i >= ARC_DIVISIONS ? arcLengths[ARC_DIVISIONS] : THREE.MathUtils.lerp(arcLengths[i], arcLengths[i + 1], x - i)
+  return len / arcLengths[ARC_DIVISIONS]
+}
+
 const bbox = new THREE.Box3().setFromPoints(routePts)
 const routeCenter = bbox.getCenter(new THREE.Vector3())
 const routeSize = bbox.getSize(new THREE.Vector3())
 const WIDE_DIR = new THREE.Vector3(0, 0.82, 0.57).normalize()
 
 // ── Map ──────────────────────────────────────────────────────────────────────
+// Height map shared by everything that sits on the land.
+function useTerrain(): { texture: THREE.Texture; heightAt: HeightAt } {
+  const texture = useTexture(terrainUrl)
+  const heightAt = useMemo(() => heightSampler(texture.image), [texture])
+  return { texture, heightAt }
+}
+
+// Ground level (top of the land) at a scene position.
+const groundY = (heightAt: HeightAt, x: number, z: number) => LAND_TOP + heightAt(x, z)
+
 function Land() {
-  const geo = useMemo(() => {
+  // Coastline walls from the flat outlines; their top caps are hidden under the terrain.
+  const walls = useMemo(() => {
     const shapes: THREE.Shape[] = []
     for (const poly of basemap.land.coordinates as number[][][][]) {
       const ring = poly[0]
@@ -43,20 +70,59 @@ function Land() {
     g.rotateX(-Math.PI / 2) // shape (x, -z) → world (x, height, z)
     return g
   }, [])
+  // The land surface: a grid over the relief's extent, raised by terrain.png on the GPU and
+  // cut to the coastline by its land mask. Its UVs line up with relief.jpg and terrain.png.
+  const surface = useMemo(() => {
+    const segZ = Math.round((TERRAIN_SEGMENTS * relief.depth) / relief.width)
+    const g = new THREE.PlaneGeometry(relief.width, relief.depth, TERRAIN_SEGMENTS, segZ)
+    g.rotateX(-Math.PI / 2)
+    g.translate(relief.x0 + relief.width / 2, LAND_TOP, relief.z0 + relief.depth / 2)
+    return g
+  }, [])
+  const map = useTexture(reliefUrl, (t) => {
+    t.colorSpace = THREE.SRGBColorSpace
+    t.anisotropy = 8
+  })
+  const { texture: terrain } = useTerrain()
+  // ExtrudeGeometry groups: 0 = top/bottom caps (hidden), 1 = coastline walls.
   return (
-    <mesh geometry={geo}>
-      <meshStandardMaterial color="#e3ebf5" roughness={1} />
-    </mesh>
+    <>
+      <mesh geometry={walls}>
+        <meshStandardMaterial attach="material-0" visible={false} />
+        <meshStandardMaterial attach="material-1" color="#c9d3df" roughness={1} />
+      </mesh>
+      <mesh geometry={surface}>
+        <meshStandardMaterial
+          map={map}
+          displacementMap={terrain}
+          displacementScale={TERRAIN_HEIGHT}
+          alphaMap={terrain}
+          alphaTest={0.5}
+          roughness={1}
+          polygonOffset
+          polygonOffsetFactor={1}
+          polygonOffsetUnits={1}
+        />
+      </mesh>
+    </>
   )
 }
 
-function lineGeometry(lines: number[][][], y: number) {
+const DRAPE_STEP = 0.05 // max segment length when draping lines over the terrain
+
+function lineGeometry(lines: number[][][], lift: number, heightAt: HeightAt) {
   const pos: number[] = []
   for (const line of lines) {
     for (let i = 1; i < line.length; i++) {
       const [x1, z1] = toXZ(line[i - 1][0], line[i - 1][1])
       const [x2, z2] = toXZ(line[i][0], line[i][1])
-      pos.push(x1, y, z1, x2, y, z2)
+      // Split long straight borders so they follow the ground instead of cutting through hills.
+      const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / DRAPE_STEP))
+      for (let k = 0; k < steps; k++) {
+        const xa = x1 + ((x2 - x1) * k) / steps, za = z1 + ((z2 - z1) * k) / steps
+        const xb = x1 + ((x2 - x1) * (k + 1)) / steps, zb = z1 + ((z2 - z1) * (k + 1)) / steps
+        pos.push(xa, groundY(heightAt, xa, za) + lift, za, xb, groundY(heightAt, xb, zb) + lift, zb)
+      }
     }
   }
   const g = new THREE.BufferGeometry()
@@ -65,8 +131,9 @@ function lineGeometry(lines: number[][][], y: number) {
 }
 
 function Borders() {
-  const states = useMemo(() => lineGeometry(basemap.states.coordinates as number[][][], LAND_TOP + 0.005), [])
-  const borders = useMemo(() => lineGeometry(basemap.borders.coordinates as number[][][], LAND_TOP + 0.006), [])
+  const { heightAt } = useTerrain()
+  const states = useMemo(() => lineGeometry(basemap.states.coordinates as number[][][], 0.008, heightAt), [heightAt])
+  const borders = useMemo(() => lineGeometry(basemap.borders.coordinates as number[][][], 0.01, heightAt), [heightAt])
   return (
     <>
       <lineSegments geometry={states}>
@@ -82,14 +149,22 @@ function Borders() {
 // ── Route: faint dashed full path, gold path drawn up to the car ─────────────
 function Route() {
   const tube = useRef<THREE.Mesh>(null)
+  const { heightAt } = useTerrain()
   const segs = LAST * 90
-  const geo = useMemo(() => new THREE.TubeGeometry(curve, segs, 0.035, 6, false), [segs])
-  const pts = useMemo(() => curve.getPoints(LAST * 60), [])
+  const geo = useMemo(() => {
+    // Built on the flat route, then each vertex lifted by the ground height under it.
+    const g = new THREE.TubeGeometry(curve, segs, 0.035, 6, false)
+    const pos = g.attributes.position
+    for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) + heightAt(pos.getX(i), pos.getZ(i)))
+    g.computeVertexNormals()
+    return g
+  }, [segs, heightAt])
+  const pts = useMemo(() => curve.getPoints(LAST * 60).map((v) => new THREE.Vector3(v.x, v.y + heightAt(v.x, v.z), v.z)), [heightAt])
   const shown = useRef(0)
   useFrame((_, dt) => {
     shown.current = damp(shown.current, routeProgress() / LAST, 4, dt)
     const total = geo.index ? geo.index.count : 0
-    geo.setDrawRange(0, Math.floor((total * shown.current) / 6) * 6)
+    geo.setDrawRange(0, Math.floor((total * arcFraction(shown.current)) / 6) * 6)
   })
   return (
     <>
@@ -102,9 +177,33 @@ function Route() {
 }
 
 // ── Stops: little Christmas trees that light up once the car arrives ─────────
+// Consecutive stops closer than this share one label spot: only the member nearest the
+// current scroll position shows its label, so names don't print on top of each other.
+const LABEL_CLEARANCE = 0.55 // scene units
+const labelGroups: number[][] = []
+stops.forEach((s, i) => {
+  const group = labelGroups[labelGroups.length - 1]
+  const prev = i > 0 ? stops[i - 1] : null
+  const near = prev && toWorld(s.lon, s.lat).distanceTo(toWorld(prev.lon, prev.lat)) < LABEL_CLEARANCE
+  if (near && group) group.push(i)
+  else labelGroups.push([i])
+})
+const labelGroupOf = (index: number) => labelGroups.find((g) => g.includes(index)) ?? [index]
+function showsLabel(index: number) {
+  const group = labelGroupOf(index)
+  if (group.length === 1) return true
+  const current = scroll.t - 1 // stop i is centred on screen t = i + 1
+  const nearest = group.reduce((best, m) => (Math.abs(m - current) < Math.abs(best - current) ? m : best))
+  return nearest === index
+}
+
 function Pin({ index }: { index: number }) {
   const s = stops[index]
-  const pos = useMemo(() => toWorld(s.lon, s.lat, LAND_TOP), [s])
+  const { heightAt } = useTerrain()
+  const pos = useMemo(() => {
+    const v = toWorld(s.lon, s.lat)
+    return v.setY(groundY(heightAt, v.x, v.z))
+  }, [s, heightAt])
   const routeIndex = index + (home ? 1 : 0)
   const star = useRef<THREE.MeshStandardMaterial>(null)
   const group = useRef<THREE.Group>(null)
@@ -117,7 +216,7 @@ function Pin({ index }: { index: number }) {
       star.current.emissiveIntensity = damp(star.current.emissiveIntensity, target, 6, dt)
     }
     if (group.current) group.current.scale.setScalar(damp(group.current.scale.x, 1 + 0.35 * focus, 6, dt))
-    if (label.current) label.current.style.opacity = String(reached || focus > 0.2 ? 1 : 0.55)
+    if (label.current) label.current.style.opacity = !showsLabel(index) ? '0' : String(reached || focus > 0.2 ? 1 : 0.55)
   })
   return (
     <group position={pos}>
@@ -149,8 +248,10 @@ function Pin({ index }: { index: number }) {
 }
 
 function Home() {
+  const { heightAt } = useTerrain()
   if (!home) return null
-  const pos = toWorld(home.lon, home.lat, LAND_TOP)
+  const pos = toWorld(home.lon, home.lat)
+  pos.setY(groundY(heightAt, pos.x, pos.z))
   return (
     <group position={pos}>
       <mesh position={[0, 0.1, 0]}>
@@ -225,6 +326,41 @@ function Car({ carRef }: { carRef: RefObject<THREE.Group | null> }) {
   )
 }
 
+// ── The camper trailer towed behind the car (dark off-road box with a pop-top) ─
+function Trailer({ trailerRef }: { trailerRef: RefObject<THREE.Group | null> }) {
+  return (
+    <group ref={trailerRef}>
+      <group scale={1.15}>
+        <mesh position={[0, 0.15, 0]}>
+          <boxGeometry args={[0.28, 0.14, 0.36]} />
+          <meshStandardMaterial color="#3a3f47" roughness={0.7} />
+        </mesh>
+        <mesh position={[0, 0.245, -0.01]}>
+          <boxGeometry args={[0.27, 0.05, 0.32]} />
+          <meshStandardMaterial color="#23272e" roughness={0.9} />
+        </mesh>
+        {[-0.165, 0.165].map((x, i) => (
+          <mesh key={i} position={[x, 0.07, -0.02]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.07, 0.07, 0.06, 12]} />
+            <meshStandardMaterial color="#1a1a1a" />
+          </mesh>
+        ))}
+        {/* tongue reaching forward to the hitch */}
+        <mesh position={[0, 0.1, 0.25]}>
+          <boxGeometry args={[0.03, 0.025, 0.16]} />
+          <meshStandardMaterial color="#2b2b2b" />
+        </mesh>
+        {[-0.1, 0.1].map((x, i) => (
+          <mesh key={i} position={[x, 0.14, -0.185]}>
+            <sphereGeometry args={[0.022, 10, 10]} />
+            <meshStandardMaterial color="#ff4d4d" emissive="#ff2a2a" emissiveIntensity={2} toneMapped={false} />
+          </mesh>
+        ))}
+      </group>
+    </group>
+  )
+}
+
 function Snow({ follow, count = 1600 }: { follow: RefObject<THREE.Vector3>; count?: number }) {
   const ref = useRef<THREE.Points>(null)
   const { positions, speeds } = useMemo(() => {
@@ -276,8 +412,22 @@ function Snow({ follow, count = 1600 }: { follow: RefObject<THREE.Vector3>; coun
 }
 
 // ── Drives the car and the camera from the scroll position ───────────────────
+const HITCH_OFFSET = 0.36 // car centre → rear bumper, scene units
+const TOW_DIST = 0.74 // car centre → trailer centre, measured along the route
+const WHEELBASE_HALF = 0.25 // how far ahead/behind centre to sample the ground for pitch
+
+// Nose-up angle for a vehicle at (x, z) facing `heading`, from the ground just ahead and behind.
+function slopePitch(heightAt: HeightAt, x: number, z: number, heading: number) {
+  const dx = Math.sin(heading) * WHEELBASE_HALF
+  const dz = Math.cos(heading) * WHEELBASE_HALF
+  return Math.atan2(heightAt(x + dx, z + dz) - heightAt(x - dx, z - dz), 2 * WHEELBASE_HALF)
+}
+
 function Rig() {
   const car = useRef<THREE.Group>(null)
+  const trailer = useRef<THREE.Group>(null)
+  const trailerPos = useMemo(() => new THREE.Vector3(), [])
+  const { heightAt } = useTerrain()
   const { camera, size } = useThree()
   const p = useRef(routeProgress())
   const heading = useRef(0)
@@ -301,14 +451,30 @@ function Rig() {
     let diff = target - heading.current
     diff = Math.atan2(Math.sin(diff), Math.cos(diff))
     heading.current += diff * Math.min(1, dt * 8)
+    const bounce = Math.abs(Math.sin(clock.elapsedTime * 9)) * 0.012
+    const carGround = groundY(heightAt, pos.x, pos.z)
     if (car.current) {
-      car.current.position.set(pos.x, LAND_TOP + Math.abs(Math.sin(clock.elapsedTime * 9)) * 0.012, pos.z)
-      car.current.rotation.y = heading.current
+      car.current.position.set(pos.x, carGround + bounce, pos.z)
+      car.current.rotation.set(-slopePitch(heightAt, pos.x, pos.z, heading.current), heading.current, 0, 'YXZ')
+    }
+
+    // Trailer: rides the route a fixed distance behind the car (extending straight back
+    // before the first stop) and pivots to point at the hitch, so it swings through bends.
+    if (trailer.current) {
+      const total = arcLengths[ARC_DIVISIONS]
+      const s = arcFraction(u) * total - TOW_DIST
+      if (s >= 0) curve.getPointAt(s / total, trailerPos)
+      else curve.getPoint(0, trailerPos).addScaledVector(curve.getTangent(0), s)
+      const hitchX = pos.x - Math.sin(heading.current) * HITCH_OFFSET
+      const hitchZ = pos.z - Math.cos(heading.current) * HITCH_OFFSET
+      const trailerHeading = Math.atan2(hitchX - trailerPos.x, hitchZ - trailerPos.z)
+      trailer.current.position.set(trailerPos.x, groundY(heightAt, trailerPos.x, trailerPos.z) + bounce * 0.6, trailerPos.z)
+      trailer.current.rotation.set(-slopePitch(heightAt, trailerPos.x, trailerPos.z, trailerHeading), trailerHeading, 0, 'YXZ')
     }
 
     // Camera: follow the car, wide shot on the intro and closing screens
     const ends = Math.max(clamp(1 - t, 0, 1), clamp(t - N, 0, 1))
-    const followLook = new THREE.Vector3(pos.x - (wide ? 2.4 : 0), 0, pos.z + (portrait ? 2.2 : 0))
+    const followLook = new THREE.Vector3(pos.x - (wide ? 2.4 : 0), carGround - LAND_TOP, pos.z + (portrait ? 2.2 : 0))
     const followCam = followLook.clone().add(portrait ? new THREE.Vector3(0, 9, 8.5) : new THREE.Vector3(0, 6, 6.2))
     // Fit the whole route on screen, leaving room for the title above it.
     const vHalf = Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360)
@@ -333,6 +499,7 @@ function Rig() {
   return (
     <>
       <Car carRef={car} />
+      <Trailer trailerRef={trailer} />
       <Snow follow={look} />
     </>
   )
