@@ -1,8 +1,8 @@
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { useProgress } from '@react-three/drei'
 import Scene from './Scene'
-import { stops, card, type Stop } from './stops'
+import { stops, card, type Photo, type Stop } from './stops'
 import { scroll } from './scroll'
 
 const base = import.meta.env.BASE_URL
@@ -24,6 +24,82 @@ function Loader() {
   )
 }
 
+function Slide({ p }: { p: Photo }) {
+  // Portrait shots are letterboxed rather than cropped, so faces aren't cut off.
+  const [portrait, setPortrait] = useState(false)
+  return (
+    <img
+      src={base + p.src}
+      alt={p.caption}
+      loading="lazy"
+      draggable={false}
+      onLoad={(e) => setPortrait(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth)}
+      className={`h-full w-full shrink-0 snap-center ${portrait ? 'bg-black/40 object-contain' : 'object-cover'}`}
+    />
+  )
+}
+
+function ArrowButton({ dir, onClick, disabled }: { dir: -1 | 1; onClick: () => void; disabled: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={dir < 0 ? 'Previous photo' : 'Next photo'}
+      className={`absolute top-1/2 ${dir < 0 ? 'left-2' : 'right-2'} grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-night/70 text-white backdrop-blur transition hover:bg-night/90 focus-visible:outline-2 focus-visible:outline-gold disabled:pointer-events-none disabled:opacity-0`}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={dir < 0 ? 'M15 18l-6-6 6-6' : 'M9 6l6 6-6 6'} />
+      </svg>
+    </button>
+  )
+}
+
+function Gallery({ photos, label }: { photos: Photo[]; label: string }) {
+  const track = useRef<HTMLDivElement>(null)
+  const [index, setIndex] = useState(0)
+  const many = photos.length > 1
+
+  const onScroll = () => {
+    const el = track.current
+    if (el) setIndex(Math.round(el.scrollLeft / el.clientWidth))
+  }
+  const go = (dir: -1 | 1) => {
+    const el = track.current
+    if (el) el.scrollTo({ left: (index + dir) * el.clientWidth, behavior: 'smooth' })
+  }
+
+  return (
+    <figure className="mb-3 md:mb-4">
+      <div className="relative">
+        <div
+          ref={track}
+          onScroll={onScroll}
+          tabIndex={many ? 0 : -1}
+          role="group"
+          aria-roledescription="carousel"
+          aria-label={`${label} photos`}
+          className="flex h-[24svh] snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-lg [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold md:aspect-[4/3] md:h-auto [&::-webkit-scrollbar]:hidden"
+        >
+          {photos.map((p) => (
+            <Slide key={p.src} p={p} />
+          ))}
+        </div>
+        {many && (
+          <>
+            <ArrowButton dir={-1} onClick={() => go(-1)} disabled={index === 0} />
+            <ArrowButton dir={1} onClick={() => go(1)} disabled={index === photos.length - 1} />
+            <span className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-night/70 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white/90 backdrop-blur" aria-live="polite">
+              {index + 1} / {photos.length}
+            </span>
+          </>
+        )}
+      </div>
+      <figcaption className="mt-2 min-h-[2lh] text-sm italic text-white/60">{photos[index]?.caption}</figcaption>
+    </figure>
+  )
+}
+
 function StopCard({ s, i }: { s: Stop; i: number }) {
   return (
     <article className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0b1733]/80 p-4 shadow-2xl backdrop-blur-md md:p-6">
@@ -36,25 +112,10 @@ function StopCard({ s, i }: { s: Stop; i: number }) {
           Stop {i + 1} / {stops.length}
         </span>
       </div>
-      <div className="flex gap-4 md:block">
-        <img
-          src={base + s.photo}
-          alt={s.caption ?? s.title}
-          loading="lazy"
-          className="h-20 w-20 shrink-0 rounded-lg object-cover md:mb-4 md:aspect-[4/3] md:h-auto md:w-full"
-        />
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold leading-snug md:text-2xl">
-            {s.title}
-            {s.placeholder && (
-              <span className="ml-2 inline-block rounded-full bg-amber-300/20 px-2 py-0.5 align-middle text-[10px] font-bold uppercase tracking-wider text-amber-200">
-                placeholder
-              </span>
-            )}
-          </h2>
-          <p className="mt-1.5 text-sm leading-relaxed text-white/85 md:text-base">{s.story}</p>
-          {s.caption && <p className="mt-2 hidden text-sm italic text-white/60 md:block">{s.caption}</p>}
-        </div>
+      <Gallery photos={s.photos} label={s.title} />
+      <div>
+        <h2 className="text-lg font-semibold leading-snug md:text-2xl">{s.title}</h2>
+        {s.story && <p className="mt-1.5 text-sm leading-relaxed text-white/85 md:text-base">{s.story}</p>}
       </div>
     </article>
   )
@@ -124,10 +185,18 @@ export default function App() {
           <p className="mt-2 text-sm font-semibold uppercase tracking-[0.18em] text-gold">Love, {card.from}</p>
           <button
             onClick={() => goTo(0)}
-            className="mt-auto mb-[max(24px,env(safe-area-inset-bottom))] rounded-full border border-white/25 bg-white/10 px-5 py-2.5 text-sm font-medium backdrop-blur hover:bg-white/20"
+            className="mt-auto rounded-full border border-white/25 bg-white/10 px-5 py-2.5 text-sm font-medium backdrop-blur hover:bg-white/20"
           >
             Back to the start
           </button>
+          {/* Required by the elevation data licences (see scripts/build-relief.mjs) */}
+          <p className="mx-auto mt-4 mb-[max(16px,env(safe-area-inset-bottom))] max-w-2xl text-[10px] leading-snug text-white/40">
+            Relief from Terrain Tiles on AWS Open Data. 3DEP, GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey;
+            ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration; Canada terrain data contains information licensed
+            under the Open Government Licence – Canada; Mexico terrain data source: INEGI, Continental relief, 2016; ArcticDEM terrain
+            data DEM(s) were created from DigitalGlobe, Inc., imagery and funded under National Science Foundation awards 1043681,
+            1559691, and 1542736. Outlines from Natural Earth.
+          </p>
         </section>
       </main>
 
