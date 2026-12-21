@@ -35,7 +35,7 @@ function Slide({ p, current, onOpen, ref }: { p: Photo; current: boolean; onOpen
       onClick={onOpen}
       tabIndex={current ? 0 : -1}
       aria-label={`View full screen: ${p.caption}`}
-      className="h-full w-full shrink-0 snap-center cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold"
+      className="relative w-full shrink-0 snap-center cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold"
     >
       <img
         src={base + p.src}
@@ -43,7 +43,7 @@ function Slide({ p, current, onOpen, ref }: { p: Photo; current: boolean; onOpen
         loading="lazy"
         draggable={false}
         onLoad={(e) => setPortrait(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth)}
-        className={`h-full w-full ${portrait ? 'bg-black/40 object-contain' : 'object-cover'}`}
+        className={`absolute inset-0 h-full w-full ${portrait ? 'bg-black/40 object-contain' : 'object-cover'}`}
       />
     </button>
   )
@@ -91,15 +91,15 @@ function Gallery({ photos, label }: { photos: Photo[]; label: string }) {
   }
 
   return (
-    <figure className="mb-3 md:mb-4">
-      <div className="relative">
+    <figure className="mb-3 flex min-h-[168px] shrink-[1000] flex-col md:mb-4 short:mb-0">
+      <div className="relative flex min-h-[120px] flex-col short:min-h-[180px] short:flex-1">
         <div
           ref={track}
           onScroll={onScroll}
           role="group"
           aria-roledescription="carousel"
           aria-label={`${label} photos`}
-          className="flex h-[24svh] snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-lg [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold md:aspect-[4/3] md:h-auto [&::-webkit-scrollbar]:hidden"
+          className="flex h-[24svh] snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-lg [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold md:aspect-[4/3] md:h-auto short:aspect-auto short:h-auto short:flex-1 [&::-webkit-scrollbar]:hidden"
         >
           {photos.map((p, i) => (
             <Slide
@@ -128,16 +128,17 @@ function Gallery({ photos, label }: { photos: Photo[]; label: string }) {
           </>
         )}
       </div>
-      <figcaption className="mt-2 min-h-[2lh] text-sm italic text-white/60">{photos[index]?.caption}</figcaption>
+      <figcaption className="mt-2 min-h-[2lh] shrink-0 text-sm short:text-xs italic text-white/60">{photos[index]?.caption}</figcaption>
       {viewing !== null && <Lightbox photos={photos} start={viewing} label={label} onClose={closeViewer} />}
     </figure>
   )
 }
 
 function StopCard({ s, i }: { s: Stop; i: number }) {
+  // Never taller than the screen: the photo shrinks first, then the story scrolls inside the card.
   return (
-    <article className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0b1733]/80 p-4 shadow-2xl backdrop-blur-md md:p-6">
-      <div className="mb-3 flex items-center justify-between gap-3 text-xs font-semibold uppercase tracking-[0.14em] text-gold">
+    <article className="flex max-h-[calc(100svh-40px-env(safe-area-inset-bottom))] w-full max-w-md flex-col rounded-2xl border border-white/15 bg-[#0b1733]/80 p-4 shadow-2xl backdrop-blur-md md:p-6 short:grid short:max-w-[64vw] short:grid-cols-[2fr_3fr] short:grid-rows-[auto_minmax(0,1fr)] short:gap-x-4 short:p-4">
+      <div className="mb-3 flex shrink-0 items-center short:col-span-2 justify-between gap-3 text-xs font-semibold uppercase tracking-[0.14em] text-gold">
         <span>
           {s.place}, {s.region}
           {s.date && <span className="text-white/50"> · {monthYear(s.date)}</span>}
@@ -147,9 +148,9 @@ function StopCard({ s, i }: { s: Stop; i: number }) {
         </span>
       </div>
       <Gallery photos={s.photos} label={s.title} />
-      <div>
-        <h2 className="text-lg font-semibold leading-snug md:text-2xl">{s.title}</h2>
-        {s.story && <p className="mt-1.5 text-sm leading-relaxed text-white/85 md:text-base">{s.story}</p>}
+      <div className="min-h-0 overflow-y-auto">
+        <h2 className="text-lg font-semibold leading-snug md:text-2xl short:text-lg">{s.title}</h2>
+        {s.story && <p className="mt-1.5 text-sm leading-relaxed text-white/85 md:text-base short:text-sm">{s.story}</p>}
       </div>
     </article>
   )
@@ -222,18 +223,18 @@ export default function App() {
 
       {/* Clicks pass through to the map on the intro and closing screens (its pins are clickable); stop screens and the letter take them as usual. */}
       <main className="pointer-events-none relative z-10">
-        <section className="pointer-events-none flex h-svh flex-col items-center bg-linear-to-b from-night/80 from-0% via-night/40 via-22% to-transparent to-45% px-6 pt-[8svh] text-center">
+        <section className="pointer-events-none flex h-svh flex-col items-center bg-linear-to-b from-night/80 from-0% via-night/40 via-22% to-transparent to-45% px-6 pt-[8svh] text-center short:pt-3">
           <p className="text-xs font-semibold uppercase tracking-[0.3em] text-gold/90">Christmas {card.year}</p>
-          <h1 className="mt-2 font-script text-[64px] leading-none drop-shadow-[0_2px_20px_rgba(0,0,0,0.7)] sm:text-[88px] lg:text-[104px]">
+          <h1 className="mt-2 font-script text-[64px] leading-none drop-shadow-[0_2px_20px_rgba(0,0,0,0.7)] sm:text-[88px] lg:text-[104px] short:mt-0 short:text-[44px]">
             Merry Christmas
           </h1>
-          <p ref={introTitle} className="mt-3 text-sm font-semibold uppercase tracking-[0.18em] text-white/85 sm:text-base">
+          <p ref={introTitle} className="mt-3 text-sm font-semibold uppercase tracking-[0.18em] text-white/85 sm:text-base short:mt-1 short:text-xs">
             from {card.from}
           </p>
-          <div ref={introButtons} className="pointer-events-auto mt-auto mb-[max(20px,env(safe-area-inset-bottom))] flex flex-col items-center gap-2.5">
+          <div ref={introButtons} className="pointer-events-auto mt-auto mb-[max(20px,env(safe-area-inset-bottom))] flex flex-col items-center gap-2.5 short:mb-3 short:flex-row">
             <button
               onClick={() => goTo(1)}
-              className="bob flex flex-col items-center gap-1 rounded-full bg-[#081226]/60 px-4 py-2 text-sm text-white/90 backdrop-blur"
+              className="bob flex flex-col items-center gap-1 rounded-full bg-[#081226]/60 px-4 py-2 text-sm text-white/90 backdrop-blur short:flex-row short:py-1"
             >
               {card.subtitle}
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -253,21 +254,21 @@ export default function App() {
         {stops.map((s, i) => (
           <section
             key={i}
-            className="pointer-events-auto flex h-svh items-end px-4 pb-[max(20px,env(safe-area-inset-bottom))] md:items-center md:px-0 md:pb-0 md:pl-[6vw]"
+            className="pointer-events-auto flex h-svh items-end px-4 pb-[max(20px,env(safe-area-inset-bottom))] md:items-center md:px-0 md:pb-0 md:pl-[6vw] short:items-center short:pb-0 short:pl-[max(16px,env(safe-area-inset-left))]"
           >
             <StopCard s={s} i={i} />
           </section>
         ))}
 
-        <section className="pointer-events-none flex h-svh flex-col items-center bg-linear-to-b from-night/80 from-0% via-night/40 via-22% to-transparent to-45% px-6 pt-[8svh] text-center">
-          <h2 className="font-script text-[60px] leading-none drop-shadow-[0_2px_20px_rgba(0,0,0,0.7)] sm:text-[84px]">Merry Christmas</h2>
-          <p ref={closingTitle} className="mt-4 max-w-md text-base text-white/90 sm:text-lg">
+        <section className="pointer-events-none flex h-svh flex-col items-center bg-linear-to-b from-night/80 from-0% via-night/40 via-22% to-transparent to-45% px-6 pt-[8svh] text-center short:pt-3">
+          <h2 className="font-script text-[60px] leading-none drop-shadow-[0_2px_20px_rgba(0,0,0,0.7)] sm:text-[84px] short:text-[44px]">Merry Christmas</h2>
+          <p ref={closingTitle} className="mt-4 max-w-md text-base text-white/90 sm:text-lg short:mt-1 short:max-w-none short:text-sm">
             {card.closing}
           </p>
           <button
             ref={closingButton}
             onClick={() => letter.current?.scrollIntoView({ behavior: 'smooth' })}
-            className="bob pointer-events-auto mt-auto mb-[max(24px,env(safe-area-inset-bottom))] flex flex-col items-center gap-1 rounded-full bg-[#081226]/60 px-4 py-2 text-sm text-white/90 backdrop-blur"
+            className="bob pointer-events-auto mt-auto mb-[max(24px,env(safe-area-inset-bottom))] flex flex-col items-center gap-1 rounded-full bg-[#081226]/60 px-4 py-2 text-sm text-white/90 backdrop-blur short:mb-3 short:flex-row short:py-1"
           >
             Read our year in review
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -324,7 +325,7 @@ export default function App() {
         </section>
       </main>
 
-      <nav className="fixed right-4 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-2.5 md:flex" aria-label="Stops">
+      <nav className="fixed right-4 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-2.5 md:flex short:gap-1" aria-label="Stops">
         {Array.from({ length: last + 1 }, (_, k) => (
           <button
             key={k}

@@ -7,6 +7,9 @@
   --color-gold: #f6c96b;
 }
 
+/* A phone held sideways: very little height, so cards go side by side and titles shrink. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 500px));
+
 html { background: var(--color-night); color-scheme: dark; }
 body { margin: 0; font-family: var(--font-sans); color: #fff; -webkit-font-smoothing: antialiased; }
 

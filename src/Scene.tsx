@@ -1,5 +1,5 @@
 import { useMemo, useRef, type RefObject } from 'react'
-import { useFrame, useThree } from '@react-three/fiber'
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Html, Line, useTexture } from '@react-three/drei'
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing'
 import * as THREE from 'three'
@@ -235,6 +235,24 @@ function showsLabel(index: number) {
   return nearest === index
 }
 
+// Neighbouring trees' tap areas overlap, and the one closest to the camera is reported first.
+// Go to the tree nearest the pointer instead, so a tap opens the stop it was aimed at.
+function nearestTree(e: ThreeEvent<MouseEvent>) {
+  const centre = new THREE.Vector3()
+  let best = e.eventObject
+  let bestDistance = Infinity
+  for (const { eventObject } of e.intersections) {
+    if (eventObject.userData.stop === undefined) continue
+    eventObject.getWorldPosition(centre).y += 0.3 // the middle of the tree, not its foot
+    const distance = e.ray.distanceSqToPoint(centre)
+    if (distance < bestDistance) {
+      best = eventObject
+      bestDistance = distance
+    }
+  }
+  return best.userData.stop as number
+}
+
 function Pin({ index }: { index: number }) {
   const s = stops[index]
   const { heightAt } = useTerrain()
@@ -249,9 +267,9 @@ function Pin({ index }: { index: number }) {
   // Clicking a tree or its name tag goes to that stop. The intro and closing screens let clicks
   // through to the map; the stop screens don't, so this only fires from the overview.
   const hover = (on: boolean) => (document.body.style.cursor = on ? 'pointer' : '')
-  const go = () => {
+  const go = (i = index) => {
     hover(false)
-    scrollToScreen(index + 1)
+    scrollToScreen(i + 1)
   }
   useFrame(({ clock }, dt) => {
     const reached = routeProgress() >= routeIndex - 0.05
@@ -271,9 +289,10 @@ function Pin({ index }: { index: number }) {
     <group position={pos}>
       <group
         ref={group}
+        userData={{ stop: index }}
         onClick={(e) => {
           e.stopPropagation()
-          go()
+          go(nearestTree(e))
         }}
         onPointerOver={(e) => {
           e.stopPropagation()
@@ -306,7 +325,7 @@ function Pin({ index }: { index: number }) {
       <Html position={[0, 0.8, 0]} center zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
         <div
           ref={label}
-          onClick={go}
+          onClick={() => go()}
           className="cursor-pointer whitespace-nowrap rounded-full bg-[#081226]/75 px-2 py-0.5 text-[11px] font-semibold text-white shadow transition hover:bg-[#f6c96b] hover:text-[#081226]"
         >
           {s.place}
