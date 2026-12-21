@@ -2,7 +2,7 @@
 
 A scroll-driven 3D map card. A little car with a Christmas tree on the roof, towing a camper trailer, drives through each stop as you scroll; every stop shows a photo, caption and story, and its tree pin lights up once the car arrives.
 
-Stops: Pittsburgh → Nashville → Hot Springs → Dallas → Redington Pass → Kartchner Caverns → Sedona → Grand Canyon → Lees Ferry → Horseshoe Bend → Alstrom Point → Lone Rock Beach → Antelope Canyon → Deer Creek → Grand Teton → Yellowstone → Bozeman → Glacier → Glacier (Canada) → Banff → Brooklyn.
+Stops: Pittsburgh → Nashville → Hot Springs → Dallas → Redington Pass → Kartchner Caverns → Sedona → Grand Canyon → Lees Ferry → Horseshoe Bend → Alstrom Point → Lone Rock Beach → Antelope Canyon → Deer Creek → Grand Teton → Yellowstone → Bozeman → Glacier → Golden → Banff → Brooklyn.
 
 Built with React 19, three.js 0.187, React Three Fiber 9, drei 10, @react-three/postprocessing 3, d3-geo, Vite 8, TypeScript 7, Tailwind 4. Fonts and map data are bundled.
 

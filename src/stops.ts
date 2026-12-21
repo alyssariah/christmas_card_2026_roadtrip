@@ -221,8 +221,8 @@ export const stops: Stop[] = [
     title: 'Golden, BC',
     story: "We crossed the border into Canada and drove through the Columbia Valley, stopping in Golden for a night. We've been to a lot of mountains, but the Canadian Rockies are something else.",
     photos: [
-      photo('glacier-canada/canada-glacier-view.jpg', 'The view in Glacier National Park of Canada'),
-      photo('glacier-canada/canada-glacier.jpg', 'Glacier National Park of Canada'),
+      photo('glacier-canada/canada-glacier-view.jpg', 'The view in Golden, BC'),
+      photo('glacier-canada/canada-glacier.jpg', 'Golden, BC'),
     ],
   },
   {
