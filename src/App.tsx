@@ -175,6 +175,7 @@ export default function App() {
   const goTo = (k: number) => window.scrollTo({ top: k * window.innerHeight, behavior: 'smooth' })
   const last = stops.length + 1
   const letter = useRef<HTMLElement>(null)
+  const toLetter = (behavior: ScrollBehavior) => letter.current?.scrollIntoView({ behavior })
 
   return (
     <>
@@ -194,15 +195,24 @@ export default function App() {
             Merry Christmas
           </h1>
           <p className="mt-3 text-sm font-semibold uppercase tracking-[0.18em] text-white/85 sm:text-base">from {card.from}</p>
-          <button
-            onClick={() => goTo(1)}
-            className="bob mt-auto mb-[max(24px,env(safe-area-inset-bottom))] flex flex-col items-center gap-1 rounded-full bg-[#081226]/60 px-4 py-2 text-sm text-white/90 backdrop-blur"
-          >
-            {card.subtitle}
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </button>
+          <div className="mt-auto mb-[max(20px,env(safe-area-inset-bottom))] flex flex-col items-center gap-2.5">
+            <button
+              onClick={() => goTo(1)}
+              className="bob flex flex-col items-center gap-1 rounded-full bg-[#081226]/60 px-4 py-2 text-sm text-white/90 backdrop-blur"
+            >
+              {card.subtitle}
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+            {/* Jumps straight to the letter rather than scrolling through every stop. */}
+            <button
+              onClick={() => toLetter('instant')}
+              className="rounded px-2 py-1 text-[13px] text-white/85 underline decoration-white/50 underline-offset-4 drop-shadow-[0_1px_6px_rgba(0,0,0,0.8)] transition hover:text-white hover:decoration-white focus-visible:outline-2 focus-visible:outline-gold"
+            >
+              or skip to our year in review
+            </button>
+          </div>
         </section>
 
         {stops.map((s, i) => (
@@ -279,9 +289,9 @@ export default function App() {
         {Array.from({ length: last + 1 }, (_, k) => (
           <button
             key={k}
-            onClick={() => goTo(k)}
-            aria-label={k === 0 ? 'Start' : k === last ? 'Closing' : stops[k - 1].place}
-            title={k === 0 ? 'Start' : k === last ? 'Closing' : stops[k - 1].place}
+            onClick={() => (k === last ? toLetter('smooth') : goTo(k))}
+            aria-label={k === 0 ? 'Start' : k === last ? 'Year in review' : stops[k - 1].place}
+            title={k === 0 ? 'Start' : k === last ? 'Year in review' : stops[k - 1].place}
             className={`h-2.5 w-2.5 rounded-full transition-all ${active === k ? 'scale-125 bg-gold' : 'bg-white/30 hover:bg-white/60'}`}
           />
         ))}
