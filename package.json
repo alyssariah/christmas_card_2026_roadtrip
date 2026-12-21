@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "basemap": "node scripts/build-basemap.mjs",
-    "relief": "node scripts/build-relief.mjs"
+    "relief": "node scripts/build-relief.mjs",
+    "satellite": "node scripts/build-satellite.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

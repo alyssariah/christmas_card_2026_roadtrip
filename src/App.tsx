@@ -1,9 +1,9 @@
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { useProgress } from '@react-three/drei'
 import Scene from './Scene'
 import { stops, card, type Photo, type Stop } from './stops'
-import { scroll } from './scroll'
+import { overviewBand, scroll, scrollToScreen } from './scroll'
 import Lightbox from './Lightbox'
 
 const base = import.meta.env.BASE_URL
@@ -172,9 +172,41 @@ export default function App() {
     }
   }, [])
 
-  const goTo = (k: number) => window.scrollTo({ top: k * window.innerHeight, behavior: 'smooth' })
+  const goTo = scrollToScreen
   const last = stops.length + 1
   const letter = useRef<HTMLElement>(null)
+  // What the overview map must stay clear of: the titles above it and the buttons below it.
+  const introTitle = useRef<HTMLParagraphElement>(null)
+  const introButtons = useRef<HTMLDivElement>(null)
+  const closingTitle = useRef<HTMLParagraphElement>(null)
+  const closingButton = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const GAP = 12 // px of breathing room around the map
+    const measure = () => {
+      const offset = (el: HTMLElement | null, edge: 'top' | 'bottom') => {
+        const section = el?.closest('section')
+        if (!el || !section) return null
+        const r = el.getBoundingClientRect()
+        const sr = section.getBoundingClientRect()
+        return (r[edge] - sr.top + (edge === 'bottom' ? GAP : -GAP)) / sr.height
+      }
+      const tops = [offset(introTitle.current, 'bottom'), offset(closingTitle.current, 'bottom')].filter((v) => v !== null)
+      const bottoms = [offset(introButtons.current, 'top'), offset(closingButton.current, 'top')].filter((v) => v !== null)
+      if (!tops.length || !bottoms.length) return
+      overviewBand.top = Math.max(...tops)
+      overviewBand.bottom = Math.min(...bottoms)
+      overviewBand.version++
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    for (const el of [introTitle.current, introButtons.current, closingTitle.current, closingButton.current]) if (el) observer.observe(el)
+    window.addEventListener('resize', measure)
+    document.fonts.ready.then(measure) // the script font changes the title's height
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
   const toLetter = (behavior: ScrollBehavior) => letter.current?.scrollIntoView({ behavior })
 
   return (
@@ -188,14 +220,17 @@ export default function App() {
       </div>
       <Loader />
 
-      <main className="relative z-10">
-        <section className="flex h-svh flex-col items-center px-6 pt-[8svh] text-center">
+      {/* Clicks pass through to the map on the intro and closing screens (its pins are clickable); stop screens and the letter take them as usual. */}
+      <main className="pointer-events-none relative z-10">
+        <section className="pointer-events-none flex h-svh flex-col items-center bg-linear-to-b from-night/80 from-0% via-night/40 via-22% to-transparent to-45% px-6 pt-[8svh] text-center">
           <p className="text-xs font-semibold uppercase tracking-[0.3em] text-gold/90">Christmas {card.year}</p>
           <h1 className="mt-2 font-script text-[64px] leading-none drop-shadow-[0_2px_20px_rgba(0,0,0,0.7)] sm:text-[88px] lg:text-[104px]">
             Merry Christmas
           </h1>
-          <p className="mt-3 text-sm font-semibold uppercase tracking-[0.18em] text-white/85 sm:text-base">from {card.from}</p>
-          <div className="mt-auto mb-[max(20px,env(safe-area-inset-bottom))] flex flex-col items-center gap-2.5">
+          <p ref={introTitle} className="mt-3 text-sm font-semibold uppercase tracking-[0.18em] text-white/85 sm:text-base">
+            from {card.from}
+          </p>
+          <div ref={introButtons} className="pointer-events-auto mt-auto mb-[max(20px,env(safe-area-inset-bottom))] flex flex-col items-center gap-2.5">
             <button
               onClick={() => goTo(1)}
               className="bob flex flex-col items-center gap-1 rounded-full bg-[#081226]/60 px-4 py-2 text-sm text-white/90 backdrop-blur"
@@ -218,18 +253,21 @@ export default function App() {
         {stops.map((s, i) => (
           <section
             key={i}
-            className="flex h-svh items-end px-4 pb-[max(20px,env(safe-area-inset-bottom))] md:items-center md:px-0 md:pb-0 md:pl-[6vw]"
+            className="pointer-events-auto flex h-svh items-end px-4 pb-[max(20px,env(safe-area-inset-bottom))] md:items-center md:px-0 md:pb-0 md:pl-[6vw]"
           >
             <StopCard s={s} i={i} />
           </section>
         ))}
 
-        <section className="flex h-svh flex-col items-center px-6 pt-[8svh] text-center">
+        <section className="pointer-events-none flex h-svh flex-col items-center bg-linear-to-b from-night/80 from-0% via-night/40 via-22% to-transparent to-45% px-6 pt-[8svh] text-center">
           <h2 className="font-script text-[60px] leading-none drop-shadow-[0_2px_20px_rgba(0,0,0,0.7)] sm:text-[84px]">Merry Christmas</h2>
-          <p className="mt-4 max-w-md text-base text-white/90 sm:text-lg">{card.closing}</p>
+          <p ref={closingTitle} className="mt-4 max-w-md text-base text-white/90 sm:text-lg">
+            {card.closing}
+          </p>
           <button
+            ref={closingButton}
             onClick={() => letter.current?.scrollIntoView({ behavior: 'smooth' })}
-            className="bob mt-auto mb-[max(24px,env(safe-area-inset-bottom))] flex flex-col items-center gap-1 rounded-full bg-[#081226]/60 px-4 py-2 text-sm text-white/90 backdrop-blur"
+            className="bob pointer-events-auto mt-auto mb-[max(24px,env(safe-area-inset-bottom))] flex flex-col items-center gap-1 rounded-full bg-[#081226]/60 px-4 py-2 text-sm text-white/90 backdrop-blur"
           >
             Read our year in review
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -239,7 +277,7 @@ export default function App() {
         </section>
 
         {/* The year-in-review letter and the YouTube link; the map stays on its wide shot behind them. */}
-        <section ref={letter} className="flex min-h-svh flex-col items-center px-4 pt-[10svh] text-center">
+        <section ref={letter} className="pointer-events-auto flex min-h-svh flex-col items-center px-4 pt-[10svh] text-center">
           <article className="w-full max-w-xl rounded-2xl border border-white/15 bg-[#0b1733]/85 p-6 text-left shadow-2xl backdrop-blur-md md:p-10">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gold">{card.year} in review</p>
             <h2 className="mt-3 font-script text-4xl leading-tight md:text-5xl">{card.letter.greeting}</h2>
@@ -274,13 +312,14 @@ export default function App() {
           >
             Back to the start
           </button>
-          {/* Required by the elevation data licences (see scripts/build-relief.mjs) */}
+          {/* Required by the elevation data licences (see scripts/build-relief.mjs); NASA asks for the Blue Marble credit. */}
           <p className="mx-auto mt-4 mb-[max(16px,env(safe-area-inset-bottom))] max-w-2xl text-[10px] leading-snug text-white/40">
             Relief from Terrain Tiles on AWS Open Data. 3DEP, GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey;
             ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration; Canada terrain data contains information licensed
             under the Open Government Licence – Canada; Mexico terrain data source: INEGI, Continental relief, 2016; ArcticDEM terrain
             data DEM(s) were created from DigitalGlobe, Inc., imagery and funded under National Science Foundation awards 1043681,
-            1559691, and 1542736. Outlines from Natural Earth.
+            1559691, and 1542736. Satellite imagery: Blue Marble Next Generation (December 2004), NASA Earth Observatory. Outlines from
+            Natural Earth.
           </p>
         </section>
       </main>

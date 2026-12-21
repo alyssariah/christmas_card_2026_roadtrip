@@ -5,12 +5,12 @@ import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing'
 import * as THREE from 'three'
 import basemap from './data/basemap.json'
 import relief from './data/relief.json' // extent of relief.jpg in scene units (npm run relief)
-import reliefUrl from './data/relief.jpg'
+import satelliteUrl from './data/satellite.jpg' // NASA Blue Marble, December, same extent as relief.json (npm run satellite)
 import terrainUrl from './data/terrain.png' // red = height, green = land mask
 import { toXZ, toWorld } from './geo'
 import { heightSampler, TERRAIN_HEIGHT, type HeightAt } from './terrain'
 import { home, stops } from './stops'
-import { scroll } from './scroll'
+import { overviewBand, scroll, scrollToScreen } from './scroll'
 
 const clamp = THREE.MathUtils.clamp
 const damp = THREE.MathUtils.damp
@@ -40,8 +40,45 @@ function arcFraction(u: number) {
 
 const bbox = new THREE.Box3().setFromPoints(routePts)
 const routeCenter = bbox.getCenter(new THREE.Vector3())
-const routeSize = bbox.getSize(new THREE.Vector3())
 const WIDE_DIR = new THREE.Vector3(0, 0.82, 0.57).normalize()
+
+// The intro and closing wide shot: finds where to aim the camera, and how far back along WIDE_DIR
+// to put it, so that every point lands inside the clear band between the titles and the buttons.
+// Points are the trees and the tops of their name tags; screen size is in px.
+const LABEL_HALF_WIDTH = 50 // px, about half the widest name tag
+function fitOverview(points: THREE.Vector3[], fov: number, width: number, height: number) {
+  const cam = new THREE.PerspectiveCamera(fov, width / height, 0.1, 1000)
+  const vHalf = Math.tan((fov * Math.PI) / 360)
+  const hHalf = vHalf * (width / height)
+  const sinElevation = WIDE_DIR.y // WIDE_DIR is a unit vector, so this is the sine of its tilt
+  const left = (16 + LABEL_HALF_WIDTH) / width
+  const right = 1 - ((width >= 768 ? 48 : 16) + LABEL_HALF_WIDTH) / width // the stop dots sit on the right from md up
+  const top = overviewBand.top
+  const bottom = Math.max(overviewBand.bottom, top + 0.2)
+  const look = routeCenter.clone()
+  let dist = 40
+  const v = new THREE.Vector3()
+  for (let i = 0; i < 10; i++) {
+    cam.position.copy(look).addScaledVector(WIDE_DIR, dist)
+    cam.lookAt(look)
+    cam.updateMatrixWorld()
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+    for (const p of points) {
+      v.copy(p).project(cam)
+      const sx = (v.x + 1) / 2
+      const sy = (1 - v.y) / 2 // from the top, like the band
+      minX = Math.min(minX, sx)
+      maxX = Math.max(maxX, sx)
+      minY = Math.min(minY, sy)
+      maxY = Math.max(maxY, sy)
+    }
+    // Slide the aim so the points centre in the band (on-screen size scales with 1/dist), then zoom to fit.
+    look.x += ((minX + maxX) / 2 - (left + right) / 2) * 2 * dist * hHalf
+    look.z += ((minY + maxY) / 2 - (top + bottom) / 2) * ((2 * dist * vHalf) / sinElevation)
+    dist *= Math.max((maxX - minX) / (right - left), (maxY - minY) / (bottom - top))
+  }
+  return { look, dist }
+}
 
 // ── Map ──────────────────────────────────────────────────────────────────────
 // Height map shared by everything that sits on the land.
@@ -71,7 +108,7 @@ function Land() {
     return g
   }, [])
   // The land surface: a grid over the relief's extent, raised by terrain.png on the GPU and
-  // cut to the coastline by its land mask. Its UVs line up with relief.jpg and terrain.png.
+  // cut to the coastline by its land mask. Its UVs line up with satellite.jpg and terrain.png.
   const surface = useMemo(() => {
     const segZ = Math.round((TERRAIN_SEGMENTS * relief.depth) / relief.width)
     const g = new THREE.PlaneGeometry(relief.width, relief.depth, TERRAIN_SEGMENTS, segZ)
@@ -79,7 +116,7 @@ function Land() {
     g.translate(relief.x0 + relief.width / 2, LAND_TOP, relief.z0 + relief.depth / 2)
     return g
   }, [])
-  const map = useTexture(reliefUrl, (t) => {
+  const map = useTexture(satelliteUrl, (t) => {
     t.colorSpace = THREE.SRGBColorSpace
     t.anisotropy = 8
   })
@@ -168,7 +205,8 @@ function Route() {
   })
   return (
     <>
-      <Line points={pts} color="#ffffff" lineWidth={1.5} dashed dashSize={0.25} gapSize={0.18} transparent opacity={0.45} />
+      {/* Bright enough to read over the dark satellite land as well as the snow. */}
+      <Line points={pts} color="#ffffff" lineWidth={2.2} dashed dashSize={0.25} gapSize={0.18} transparent opacity={0.85} />
       <mesh ref={tube} geometry={geo}>
         <meshStandardMaterial color="#ffcc66" emissive="#ffb43d" emissiveIntensity={1.6} toneMapped={false} />
       </mesh>
@@ -208,6 +246,13 @@ function Pin({ index }: { index: number }) {
   const star = useRef<THREE.MeshStandardMaterial>(null)
   const group = useRef<THREE.Group>(null)
   const label = useRef<HTMLDivElement>(null)
+  // Clicking a tree or its name tag goes to that stop. The intro and closing screens let clicks
+  // through to the map; the stop screens don't, so this only fires from the overview.
+  const hover = (on: boolean) => (document.body.style.cursor = on ? 'pointer' : '')
+  const go = () => {
+    hover(false)
+    scrollToScreen(index + 1)
+  }
   useFrame(({ clock }, dt) => {
     const reached = routeProgress() >= routeIndex - 0.05
     const focus = Math.max(0, 1 - Math.abs(scroll.t - (index + 1)))
@@ -216,11 +261,31 @@ function Pin({ index }: { index: number }) {
       star.current.emissiveIntensity = damp(star.current.emissiveIntensity, target, 6, dt)
     }
     if (group.current) group.current.scale.setScalar(damp(group.current.scale.x, 1 + 0.35 * focus, 6, dt))
-    if (label.current) label.current.style.opacity = !showsLabel(index) ? '0' : String(reached || focus > 0.2 ? 1 : 0.55)
+    if (label.current) {
+      const shown = showsLabel(index)
+      label.current.style.opacity = !shown ? '0' : String(reached || focus > 0.2 ? 1 : 0.55)
+      label.current.style.pointerEvents = shown ? 'auto' : 'none' // a hidden tag shouldn't catch clicks
+    }
   })
   return (
     <group position={pos}>
-      <group ref={group}>
+      <group
+        ref={group}
+        onClick={(e) => {
+          e.stopPropagation()
+          go()
+        }}
+        onPointerOver={(e) => {
+          e.stopPropagation()
+          hover(true)
+        }}
+        onPointerOut={() => hover(false)}
+      >
+        {/* Invisible, finger-sized tap target: the tree itself is tiny on the overview. */}
+        <mesh position={[0, 0.3, 0]}>
+          <sphereGeometry args={[0.7, 8, 8]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
         <mesh position={[0, 0.05, 0]}>
           <cylinderGeometry args={[0.035, 0.045, 0.1, 6]} />
           <meshStandardMaterial color="#5b3a24" />
@@ -239,7 +304,11 @@ function Pin({ index }: { index: number }) {
         </mesh>
       </group>
       <Html position={[0, 0.8, 0]} center zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
-        <div ref={label} className="whitespace-nowrap rounded-full bg-[#081226]/75 px-2 py-0.5 text-[11px] font-semibold text-white shadow transition-opacity">
+        <div
+          ref={label}
+          onClick={go}
+          className="cursor-pointer whitespace-nowrap rounded-full bg-[#081226]/75 px-2 py-0.5 text-[11px] font-semibold text-white shadow transition hover:bg-[#f6c96b] hover:text-[#081226]"
+        >
           {s.place}
         </div>
       </Html>
@@ -435,6 +504,17 @@ function Rig() {
   const camTarget = useMemo(() => new THREE.Vector3(), [])
   const lookTarget = useMemo(() => new THREE.Vector3(), [])
   const tangent = useMemo(() => new THREE.Vector3(), [])
+  // Every tree on the ground plus the top of its name tag, for framing the wide shot.
+  const overviewPoints = useMemo(
+    () =>
+      [...stops, ...(home ? [home] : [])].flatMap((s) => {
+        const g = toWorld(s.lon, s.lat)
+        g.setY(groundY(heightAt, g.x, g.z))
+        return [g, g.clone().setY(g.y + 1.0)]
+      }),
+    [heightAt],
+  )
+  const overview = useRef({ key: '', look: new THREE.Vector3(), dist: 0 })
 
   useFrame(({ clock }, dt) => {
     const t = scroll.t
@@ -476,14 +556,14 @@ function Rig() {
     const ends = Math.max(clamp(1 - t, 0, 1), clamp(t - N, 0, 1))
     const followLook = new THREE.Vector3(pos.x - (wide ? 2.4 : 0), carGround - LAND_TOP, pos.z + (portrait ? 2.2 : 0))
     const followCam = followLook.clone().add(portrait ? new THREE.Vector3(0, 9, 8.5) : new THREE.Vector3(0, 6, 6.2))
-    // Fit the whole route on screen, leaving room for the title above it.
-    const vHalf = Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360)
-    const hHalf = vHalf * aspect
-    const fitW = ((routeSize.x + 3) / 2 / hHalf) * (portrait ? 1.45 : 1.1)
-    const fitD = ((routeSize.z + 3) / 2 / vHalf) * (portrait ? 1.25 : 1.45)
-    const dist = Math.max(fitW, fitD)
-    const wideLook = routeCenter.clone().add(new THREE.Vector3(0, 0, -dist * (portrait ? 0.1 : 0.07)))
-    const wideCam = wideLook.clone().addScaledVector(WIDE_DIR, dist)
+    // Fit the whole route between the title and the buttons; refit when the screen or that band changes.
+    const key = `${size.width}x${size.height}:${overviewBand.version}`
+    if (overview.current.key !== key) {
+      const fov = (camera as THREE.PerspectiveCamera).fov
+      overview.current = { key, ...fitOverview(overviewPoints, fov, size.width, size.height) }
+    }
+    const wideLook = overview.current.look
+    const wideCam = wideLook.clone().addScaledVector(WIDE_DIR, overview.current.dist)
     lookTarget.lerpVectors(followLook, wideLook, ends)
     camTarget.lerpVectors(followCam, wideCam, ends)
 
