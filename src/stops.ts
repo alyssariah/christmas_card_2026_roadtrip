@@ -251,4 +251,20 @@ export const card = {
   from: 'Alyssa, Brian, River & Tolkien',
   subtitle: 'Follow along on our road trip',
   closing: 'Wishing you a cozy Christmas and a happy new year.',
+
+  // The year-in-review letter on the closing screen, after the last stop.
+  // DRAFT written from the stop stories above: rewrite it in your own words.
+  // Each string in `paragraphs` is one paragraph.
+  letter: {
+    greeting: 'Dear friends and family,',
+    paragraphs: [
+      'What a year! It started with Tolkien becoming a certified Search and Rescue dog in February. Then in March we packed up the car and the trailer, loaded up River and Tolkien and pointed ourselves west, working remotely as we went.',
+      'Over the next six months we worked from tents, campgrounds and the odd hotel. We camped off grid in Arizona, on the sand at Lake Powell and on a farm in Montana, got the whole family together at Kartchner Caverns, kayaked Antelope Canyon and Lake McDonald, and celebrated our 8-year anniversary in Banff. There were a few bumps along the way too: brake lights to fix, a car stuck in the sand and one small kitchen fire.',
+      'Most of all we loved the time together, with the dogs, and with all the family and friends who met up with us along the way.',
+      "In September Brian started a new job in Brooklyn, so we sold our house in Pittsburgh and moved to New York City. It's a big change of scenery, but we're still getting out into nature on the weekends, and we'd love for you to come visit.",
+    ],
+    signature: 'Love, Alyssa & Brian',
+  },
+
+  youtube: { name: 'Life Off Leash', url: 'https://www.youtube.com/@LifeOffLeash' },
 }

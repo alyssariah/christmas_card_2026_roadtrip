@@ -4,6 +4,7 @@ import { useProgress } from '@react-three/drei'
 import Scene from './Scene'
 import { stops, card, type Photo, type Stop } from './stops'
 import { scroll } from './scroll'
+import Lightbox from './Lightbox'
 
 const base = import.meta.env.BASE_URL
 
@@ -24,18 +25,27 @@ function Loader() {
   )
 }
 
-function Slide({ p }: { p: Photo }) {
+function Slide({ p, current, onOpen, ref }: { p: Photo; current: boolean; onOpen: () => void; ref: (el: HTMLButtonElement | null) => void }) {
   // Portrait shots are letterboxed rather than cropped, so faces aren't cut off.
   const [portrait, setPortrait] = useState(false)
   return (
-    <img
-      src={base + p.src}
-      alt={p.caption}
-      loading="lazy"
-      draggable={false}
-      onLoad={(e) => setPortrait(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth)}
-      className={`h-full w-full shrink-0 snap-center ${portrait ? 'bg-black/40 object-contain' : 'object-cover'}`}
-    />
+    <button
+      ref={ref}
+      type="button"
+      onClick={onOpen}
+      tabIndex={current ? 0 : -1}
+      aria-label={`View full screen: ${p.caption}`}
+      className="h-full w-full shrink-0 snap-center cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold"
+    >
+      <img
+        src={base + p.src}
+        alt=""
+        loading="lazy"
+        draggable={false}
+        onLoad={(e) => setPortrait(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth)}
+        className={`h-full w-full ${portrait ? 'bg-black/40 object-contain' : 'object-cover'}`}
+      />
+    </button>
   )
 }
 
@@ -57,8 +67,19 @@ function ArrowButton({ dir, onClick, disabled }: { dir: -1 | 1; onClick: () => v
 
 function Gallery({ photos, label }: { photos: Photo[]; label: string }) {
   const track = useRef<HTMLDivElement>(null)
+  const slides = useRef<(HTMLButtonElement | null)[]>([])
   const [index, setIndex] = useState(0)
+  const [viewing, setViewing] = useState<number | null>(null)
   const many = photos.length > 1
+
+  // Leaving the full-screen viewer: show the photo it ended on, and put keyboard focus back on it.
+  const closeViewer = (k: number) => {
+    setViewing(null)
+    const el = track.current
+    if (el) el.scrollLeft = k * el.clientWidth
+    setIndex(k)
+    slides.current[k]?.focus({ preventScroll: true })
+  }
 
   const onScroll = () => {
     const el = track.current
@@ -75,16 +96,28 @@ function Gallery({ photos, label }: { photos: Photo[]; label: string }) {
         <div
           ref={track}
           onScroll={onScroll}
-          tabIndex={many ? 0 : -1}
           role="group"
           aria-roledescription="carousel"
           aria-label={`${label} photos`}
           className="flex h-[24svh] snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-lg [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold md:aspect-[4/3] md:h-auto [&::-webkit-scrollbar]:hidden"
         >
-          {photos.map((p) => (
-            <Slide key={p.src} p={p} />
+          {photos.map((p, i) => (
+            <Slide
+              key={p.src}
+              p={p}
+              current={i === index}
+              onOpen={() => setViewing(i)}
+              ref={(el) => {
+                slides.current[i] = el
+              }}
+            />
           ))}
         </div>
+        <span className="pointer-events-none absolute top-2 right-2 grid h-7 w-7 place-items-center rounded-full bg-night/70 text-white/90 backdrop-blur" aria-hidden>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+          </svg>
+        </span>
         {many && (
           <>
             <ArrowButton dir={-1} onClick={() => go(-1)} disabled={index === 0} />
@@ -96,6 +129,7 @@ function Gallery({ photos, label }: { photos: Photo[]; label: string }) {
         )}
       </div>
       <figcaption className="mt-2 min-h-[2lh] text-sm italic text-white/60">{photos[index]?.caption}</figcaption>
+      {viewing !== null && <Lightbox photos={photos} start={viewing} label={label} onClose={closeViewer} />}
     </figure>
   )
 }
@@ -127,7 +161,7 @@ export default function App() {
   useEffect(() => {
     const onScroll = () => {
       scroll.t = window.scrollY / window.innerHeight
-      setActive(Math.round(scroll.t))
+      setActive(Math.min(Math.round(scroll.t), stops.length + 1)) // the letter scrolls on past the closing screen
     }
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -140,6 +174,7 @@ export default function App() {
 
   const goTo = (k: number) => window.scrollTo({ top: k * window.innerHeight, behavior: 'smooth' })
   const last = stops.length + 1
+  const letter = useRef<HTMLElement>(null)
 
   return (
     <>
@@ -182,10 +217,50 @@ export default function App() {
         <section className="flex h-svh flex-col items-center px-6 pt-[8svh] text-center">
           <h2 className="font-script text-[60px] leading-none drop-shadow-[0_2px_20px_rgba(0,0,0,0.7)] sm:text-[84px]">Merry Christmas</h2>
           <p className="mt-4 max-w-md text-base text-white/90 sm:text-lg">{card.closing}</p>
-          <p className="mt-2 text-sm font-semibold uppercase tracking-[0.18em] text-gold">Love, {card.from}</p>
+          <button
+            onClick={() => letter.current?.scrollIntoView({ behavior: 'smooth' })}
+            className="bob mt-auto mb-[max(24px,env(safe-area-inset-bottom))] flex flex-col items-center gap-1 rounded-full bg-[#081226]/60 px-4 py-2 text-sm text-white/90 backdrop-blur"
+          >
+            Read our year in review
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+        </section>
+
+        {/* The year-in-review letter and the YouTube link; the map stays on its wide shot behind them. */}
+        <section ref={letter} className="flex min-h-svh flex-col items-center px-4 pt-[10svh] text-center">
+          <article className="w-full max-w-xl rounded-2xl border border-white/15 bg-[#0b1733]/85 p-6 text-left shadow-2xl backdrop-blur-md md:p-10">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gold">{card.year} in review</p>
+            <h2 className="mt-3 font-script text-4xl leading-tight md:text-5xl">{card.letter.greeting}</h2>
+            <div className="mt-4 space-y-4 text-[15px] leading-relaxed text-white/85 md:text-base">
+              {card.letter.paragraphs.map((t, i) => (
+                <p key={i}>{t}</p>
+              ))}
+            </div>
+            <p className="mt-6 font-script text-3xl text-gold md:text-4xl">{card.letter.signature}</p>
+          </article>
+
+          <a
+            href={card.youtube.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-8 flex items-center gap-3 rounded-full border border-white/20 bg-[#0b1733]/85 py-2.5 pr-5 pl-3 text-left shadow-2xl backdrop-blur-md transition hover:border-white/40 hover:bg-[#13224a]/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+          >
+            <svg width="36" height="26" viewBox="0 0 28 20" aria-hidden>
+              <rect width="28" height="20" rx="5" fill="#ff0033" />
+              <path d="M11 5.5v9l8-4.5z" fill="#fff" />
+            </svg>
+            <span className="leading-tight">
+              <span className="block text-sm font-semibold">Watch our adventures on YouTube</span>
+              <span className="block text-xs text-white/60">{card.youtube.name} · opens in a new tab</span>
+            </span>
+          </a>
+
+          <div className="min-h-12 flex-1" />
           <button
             onClick={() => goTo(0)}
-            className="mt-auto rounded-full border border-white/25 bg-white/10 px-5 py-2.5 text-sm font-medium backdrop-blur hover:bg-white/20"
+            className="rounded-full border border-white/25 bg-white/10 px-5 py-2.5 text-sm font-medium backdrop-blur hover:bg-white/20"
           >
             Back to the start
           </button>
