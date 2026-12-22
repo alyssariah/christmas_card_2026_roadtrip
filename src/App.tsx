@@ -91,8 +91,9 @@ function Gallery({ photos, label }: { photos: Photo[]; label: string }) {
   }
 
   return (
-    <figure className="mb-3 flex min-h-[168px] shrink-[1000] flex-col md:mb-4 short:mb-0">
-      <div className="relative flex min-h-[120px] flex-col short:min-h-[180px] short:flex-1">
+    // `contents` lets the card size the photo and caption separately, so a long caption shrinks the photo.
+    <figure className="contents short:flex short:min-h-[168px] short:flex-col">
+      <div className="relative flex min-h-[120px] shrink-[1000] flex-col short:min-h-[180px] short:flex-1">
         <div
           ref={track}
           onScroll={onScroll}
@@ -128,7 +129,7 @@ function Gallery({ photos, label }: { photos: Photo[]; label: string }) {
           </>
         )}
       </div>
-      <figcaption className="mt-2 min-h-[2lh] shrink-0 text-sm short:text-xs italic text-white/60">{photos[index]?.caption}</figcaption>
+      <figcaption className="mt-2 mb-3 min-h-[2lh] shrink-0 text-sm md:mb-4 short:mb-0 short:text-xs italic text-white/60">{photos[index]?.caption}</figcaption>
       {viewing !== null && <Lightbox photos={photos} start={viewing} label={label} onClose={closeViewer} />}
     </figure>
   )
